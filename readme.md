@@ -20,13 +20,13 @@ Predicts US truckload `posted_rate` (USD) for 12,000 out-of-time validation load
 │   ├── eda_report.md
 │   ├── eda_summary_report.docx
 │   ├── validation_and_modeling_report.docx
-│   └── validation_and_modeling_report.pdf
+│   └── validation_and_modeling_report.pdf  # Primary submission report
 ├── src/
 │   ├── eda.py                            # Data quality & temporal audit
 │   ├── features.py                       # Cleaning, geo, calendar & Dec bridge
 │   ├── train.py                          # Out-of-time CV, ablations & predictions
 │   ├── build_eda_report.py               # Generates EDA charts + DOCX
-│   └── build_final_report.py             # Generates final submission DOCX
+│   └── build_final_report.py             # Generates final submission DOCX + PDF
 ├── tests/
 │   └── test_pipeline.py                  # Feature hygiene & output schema checks
 ├── score.py                              # Provided validator & December plotter
