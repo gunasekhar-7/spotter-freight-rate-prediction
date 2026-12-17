@@ -13,11 +13,14 @@ Predicts US truckload `posted_rate` (USD) for 12,000 out-of-time validation load
 ├── docs/
 │   ├── freight-rate-ml-assessment.pdf
 │   └── project_overview.md
+├── notebooks/
+│   └── 01_eda_and_modeling_walkthrough.ipynb
 ├── reports/
 │   ├── figures/
 │   ├── eda_report.md
 │   ├── eda_summary_report.docx
-│   └── validation_and_modeling_report.docx
+│   ├── validation_and_modeling_report.docx
+│   └── validation_and_modeling_report.pdf
 ├── src/
 │   ├── eda.py                            # Data quality & temporal audit
 │   ├── features.py                       # Cleaning, geo, calendar & Dec bridge
