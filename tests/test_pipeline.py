@@ -15,7 +15,9 @@ def test_feature_hygiene():
     stats = fit_cleaning_stats(tr)
     X_va = build_features(va, stats)
 
-    assert "quote_signal" not in X_va.columns, "quote_signal must be excluded"
+    for forbidden in ("quote_signal", "doy_sin", "doy_cos"):
+        assert forbidden not in X_va.columns, f"{forbidden} must be excluded"
+    assert "days" in X_va.columns, "linear days trend must be present"
     assert not X_va.isna().any().any(), "Feature matrix must have zero NaNs"
     assert (X_va["weight"] > 0).all(), "Cleaned weights must be strictly positive"
     neg_mask = va["weight"] < 0
@@ -30,8 +32,9 @@ def test_outputs():
     val_pred = pd.read_csv("validation_predictions.csv")
     assert list(val_pred.columns) == ["load_id", "predicted_rate"]
     assert len(val_pred) == 12_000
-    assert val_pred["load_id"].iloc[0] == "TE-000001"
-    assert val_pred["load_id"].iloc[-1] == "TE-012000"
+    expected_ids = {f"TE-{i:06d}" for i in range(1, 12_001)}
+    assert set(val_pred["load_id"]) == expected_ids
+    assert val_pred["load_id"].is_unique
     assert np.isfinite(val_pred["predicted_rate"]).all()
     assert (val_pred["predicted_rate"] > 0).all()
 
@@ -40,6 +43,7 @@ def test_outputs():
     assert np.isfinite(dec_pred["predicted_rate"]).all()
     assert (dec_pred["predicted_rate"] > 0).all()
     assert dec_pred["predicted_rate"].std() > 1.0, "December curve should not be flat"
+    assert Path("scorer_results/candidate_december.png").is_file()
 
 
 if __name__ == "__main__":

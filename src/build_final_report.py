@@ -9,6 +9,7 @@ from docx.shared import Inches, Pt, RGBColor
 OUT_DOCX = Path("reports/validation_and_modeling_report.docx")
 DEC_CHART = Path("scorer_results/candidate_december.png")
 QS_CHART = Path("reports/figures/02_quote_signal_regime_shift.png")
+PATH_CHART = Path("reports/figures/05_december_path_a_vs_b.png")
 
 
 def set_cell_bg(cell, hex_color: str) -> None:
@@ -76,8 +77,9 @@ def add_figure(doc: Document, img_path: Path, caption: str, width_in: float = 6.
 
 
 def main() -> None:
-    if not DEC_CHART.is_file():
-        raise FileNotFoundError(f"Missing {DEC_CHART}; run score.py first.")
+    for req in (DEC_CHART, PATH_CHART):
+        if not req.is_file():
+            raise FileNotFoundError(f"Missing {req}; run train.py and score.py first.")
 
     doc = Document()
     for sec in doc.sections:
@@ -107,23 +109,23 @@ def main() -> None:
     p = doc.add_paragraph(
         "train_test.csv spans Jan 1 – Oct 31, 2025 (48,000 rows), whereas validation.csv spans Nov 1 – Dec 31, 2025 "
         "(12,000 rows) and introduces 8 unseen cities and 736 unseen lanes. Random K-fold CV leaks same-day/same-week "
-        "macro market_index regimes and overstates generalization. We therefore designed a three-part validation suite "
-        "where all medians, outlier cutoffs, scalers, and models fit strictly on each training slice:"
+        "macro market_index regimes and overstates generalization. We designed a three-part validation suite where "
+        "all medians, outlier cutoffs, scalers, and models fit strictly inside each training slice:"
     )
     p.paragraph_format.space_after = Pt(4)
     add_bullet(doc, "Primary 2-Month Out-of-Time Holdout (Jan–Aug → Sep–Oct): ", "Evaluates 9,523 strictly future rows, mirroring the exact 2-month Nov–Dec forecast horizon.")
-    add_bullet(doc, "Expanding Monthly Folds (Aug, Sep, Oct): ", "Tests stability month-by-month; this caught a critical tree-clamping failure where allowing Stage-2 trees to split on raw days caused October Clean MAE to spike from $33.22 to $77.45.")
-    add_bullet(doc, "8-City Spatial Cold-Start Holdout (n = 12,562): ", "Holds out 8 entire cities from training to match the 8 unseen validation cities and verify continuous geospatial features.")
-    add_bullet(doc, "Honest 10-Month Blind Spot: ", "Because labeled history ends Oct 31, local CV cannot directly observe US Thanksgiving or Christmas holiday surges; we avoid inventing unsupported holiday spikes and rely on conservative linear trend + weekly seasonality + market_index.")
+    add_bullet(doc, "Expanding Monthly Folds (Aug, Sep, Oct): ", "Tests stability month-by-month; this caught a critical tree-clamping failure where allowing Stage-2 trees to split on raw days caused October Clean MAE to spike from $33.24 to $77.45.")
+    add_bullet(doc, "8-City Spatial Cold-Start Holdout (n = 12,562): ", "Holds out 8 entire cities from training to mirror the 8 unseen validation cities and verify continuous geospatial features.")
+    add_bullet(doc, "Honest 10-Month Blind Spot: ", "Because labeled history ends Oct 31, local CV cannot directly observe US Thanksgiving or Christmas surges; we avoid inventing unsupported holiday spikes and rely on conservative linear trend + weekly seasonality + market_index.")
 
     # 2. Data Quality Findings
     add_heading(doc, "2. Key Data-Quality Catches & Preprocessing", level=1)
     add_table(
         doc,
-        ["Data Issue", "Observed Impact", "Applied Fix & Verified Effect"],
+        ["Data Issue", "Observed Impact", "Applied Fix & Empirical Verification"],
         [
-            ["quote_signal regime shift", "Flips +0.49 → -0.47 → noise (Aug/Nov/Dec)", "Dropped feature; August holdout Clean MAE improved $112.76 → $37.98."],
-            ["Negative weight sign-flips", "0.61% train / 1.21% val (-47.5k to -5k lb)", "Added weight_was_negative + weight_missing flags; abs(weight) + train median."],
+            ["quote_signal regime shift", "Flips +0.49 → -0.47 → noise (Aug/Nov/Dec)", "Dropped feature. 3-arm Aug ablation: Dropped $37.98 vs. Raw $112.76 vs. Regime-aligned $242.71 Clean MAE."],
+            ["Negative weight sign-flips", "0.61% train / 1.21% val (-47.5k to -5k lb)", "Added weight_was_negative + weight_missing flags; abs(weight) + train median (31,496 lb)."],
             ["Missing market_index", "0.78% train / 2.08% val nulls (within-day std ≈ 0.025)", "Imputed using same-date median market_index (fallback to train median)."],
             ["~1.4% corrupted targets", "675 train rows < $1.20/mi or > $3.60/mi (up to $25,533)", "Filtered [1.2, 3.6] in Stage-1 training + L1 loss in Stage 2; evaluated on both Raw & Clean MAE."],
             ["8 unseen cities & 70-mi floor", "736 unseen val lanes; short hauls clamped at 70 mi", "Used continuous Haversine, capped circuity [1.0, 2.5], bearing sin/cos, and coordinates."],
@@ -138,33 +140,39 @@ def main() -> None:
         )
 
     # 3. Model Selection & Benchmark Results
-    add_heading(doc, "3. Model Selection & Validation Results", level=1)
+    add_heading(doc, "3. Model Selection & Benchmark Results", level=1)
     p2 = doc.add_paragraph(
-        "We predict rate-per-mile (rpm = posted_rate / distance) weighted by distance under L1/absolute loss so training "
-        "error aligns with dollar MAE. Standard tree ensembles cannot extrapolate linear time trends past Oct 31, while a "
-        "pure linear model misses non-linear lane and equipment interactions. Option C combines Stage-1 Ridge(alpha=50.0) "
-        "(linear days trend, market_index, 1/distance, and day-of-week sin/cos) with Stage-2 HistGradientBoostingRegressor "
-        "(loss='absolute_error', excluding days so trees never clamp to late-September spikes)."
+        "We predict rate-per-mile (rpm = posted_rate / distance) and reconstruct dollar rates as predicted_rpm × distance. "
+        "Standard tree ensembles cannot extrapolate linear time trends past Oct 31, while a pure linear model misses non-linear "
+        "lane and equipment interactions. Our winning Option C combines Stage-1 Ridge(alpha=50.0) (linear days trend, "
+        "market_index, 1/distance, and day-of-week sin/cos; avoiding annual doy harmonics that bent Sep–Oct downward after June) "
+        "with Stage-2 HistGradientBoostingRegressor (loss='absolute_error', excluding days so trees cannot clamp onto late-September surges). "
+        "Empirical CV also showed unweighted rpm training ($49.86 Clean MAE) outperformed distance-weighted training ($52.69) "
+        "and market_index-normalized targets ($65.60) because 30x upweighting on 3,000-mile hauls starved tree splits on shorter loads."
     )
     p2.paragraph_format.space_after = Pt(4)
 
     add_table(
         doc,
-        ["Model (Sep–Oct 2-Month Holdout)", "Raw MAE", "Clean MAE", "Median AE", "Clean rpm R2"],
+        ["Model / Ablation (Sep–Oct 2-Month Holdout)", "Raw MAE", "Clean MAE", "Median AE", "Clean rpm R2"],
         [
             ["Option A: Ridge baseline (weighted, clean train)", "$114.93", "$59.11", "$40.09", "0.9200"],
-            ["Option B: Standalone HistGB (L1 loss)", "$116.90", "$61.17", "$41.09", "0.9202"],
-            ["Option C: Ridge Stage 1 + HistGB L1 Resid (no days in S2)", "$108.55", "$52.69", "$35.10", "0.9381"],
+            ["Option A: Ridge baseline (unweighted, clean train)", "$114.69", "$58.88", "$39.69", "0.9247"],
+            ["Option A: Ridge baseline (log_rpm, weighted)", "$114.58", "$58.76", "$40.79", "0.9196"],
+            ["Option B: Standalone HistGB (L1 loss, weighted)", "$116.90", "$61.17", "$41.09", "0.9202"],
+            ["Option C: Hybrid (distance-weighted)", "$108.55", "$52.69", "$35.10", "0.9381"],
+            ["Option C: Hybrid (rpm / market_index normalized)", "$121.27", "$65.60", "$46.07", "0.8988"],
+            ["Option C: Hybrid (unweighted, no days in S2) [Selected]", "$105.76", "$49.86", "$32.84", "0.9443"],
         ],
     )
     add_table(
         doc,
-        ["Additional Validation Check (Clean MAE)", "Option A (Ridge)", "Option C (Hybrid)", "Key Takeaway"],
+        ["Additional Validation Check (Clean MAE)", "Option A (Ridge)", "Option C (Unweighted)", "Key Takeaway"],
         [
-            ["Expanding Fold: Aug (Train Jan–Jul)", "$45.35", "$35.12", "Hybrid cuts error by $10.23."],
-            ["Expanding Fold: Sep (Train Jan–Aug)", "$70.42", "$64.82", "Captures non-linear Q3 residuals."],
-            ["Expanding Fold: Oct (Train Jan–Sep)", "$44.11", "$33.22", "Dropping days from S2 avoids $77.45 spike."],
-            ["8-City Spatial Cold-Start (n = 12,562)", "$48.94", "$40.79", "Geospatial features generalize cleanly."],
+            ["Expanding Fold: Aug (Train Jan–Jul)", "$45.35", "$36.22", "Hybrid cuts error by $9.13."],
+            ["Expanding Fold: Sep (Train Jan–Aug)", "$70.42", "$61.57", "Captures non-linear Q3 residuals."],
+            ["Expanding Fold: Oct (Train Jan–Sep)", "$44.11", "$33.24", "Dropping days from S2 avoids $77.45 spike."],
+            ["8-City Spatial Cold-Start (n = 12,562)", "$48.94", "$40.71", "Geospatial features generalize cleanly."],
         ],
     )
 
@@ -174,9 +182,9 @@ def main() -> None:
         "december_chart_inputs.csv holds route and load inputs constant (Lexington → Fort Wayne, 360 miles, Dry Van, "
         "32,000 lb) across Dec 1–31, 2025 while omitting coordinates and market_index. We looked up exact Lexington "
         "(36.99152, -84.99876) and Fort Wayne (41.31561, -85.36206) coordinates from train_test.csv and compared two ways "
-        "of supplying daily market_index: Path A (pure calendar-projected from Jan–Oct: $834.14–$849.28, mean $840.61) and "
-        "Path B (batch daily median from validation.csv: $831.88–$854.11, mean $843.00). Both agree within $2.40/load on "
-        "average. Path B was used for the final chart below (with causal trailing rolling medians recommended for live API serving)."
+        "of supplying daily market_index: Path A (strictly out-of-sample calendar projection from Jan–Oct) vs. Path B "
+        "(transductive batch daily median from validation.csv, valid since targets are absent). Both agree closely in level "
+        "and slope; Path B drives the final chart below (with causal trailing rolling medians recommended for live API serving)."
     )
     p3.paragraph_format.space_after = Pt(4)
     add_figure(
@@ -184,6 +192,12 @@ def main() -> None:
         DEC_CHART,
         "Figure 2: Fixed December 2025 predicted rate curve generated by score.py (smooth Wed–Thu peaks and gentle year-end rise).",
         width_in=6.5,
+    )
+    add_figure(
+        doc,
+        PATH_CHART,
+        "Figure 3: Side-by-side comparison of Path B (validation daily median market_index) vs. Path A (train-only calendar projection).",
+        width_in=6.3,
     )
 
     OUT_DOCX.parent.mkdir(parents=True, exist_ok=True)

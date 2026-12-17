@@ -405,7 +405,7 @@ def build_docx(paths: dict[str, Path]) -> None:
             ["weight", "r(weight, rpm) = +0.386", "Apply abs(weight) + median imputation + sign-flip/missingness flags."],
             ["equipment", "Median RPM: Dry Van $2.05 < Flatbed $2.22 < Reefer $2.31", "Allow interactions with distance, region, and seasonality."],
             ["Geography (lat, lon)", "r = -0.27 to -0.28 across coordinates", "Use Haversine, circuity, cyclical bearing (sin/cos), and rotated coords for unseen cities."],
-            ["Calendar rhythm", "Clean RPM peaks Jun ($2.30) & Wed–Thu ($2.10–$2.11 Dry Van)", "Encode smooth day-of-week & conservative k=1 annual Fourier harmonics."],
+            ["Calendar rhythm", "Clean RPM peaks Jun ($2.30) & Wed–Thu ($2.10–$2.11 Dry Van); +0.52 linear drift", "Encode linear days trend + smooth day-of-week sin/cos (avoiding annual doy bend)."],
         ],
     )
     add_figure(
@@ -423,13 +423,13 @@ def build_docx(paths: dict[str, Path]) -> None:
     )
     add_bullet(
         doc,
-        "Baseline first, hybrid second: ",
-        "Build Option A (Ridge/Spline on rpm with sample_weight=distance under L1 so loss equals USD MAE) and verify score.py end-to-end first; upgrade to Option C (Stage-1 smooth temporal + Stage-2 residual GBDT) only if OOT MAE improves and candidate_december.png remains smooth.",
+        "Option A baseline → Option C hybrid: ",
+        "Benchmark Option A (Ridge on rpm with linear days + dow_sin/cos) first, then upgrade to Option C (Stage-1 Ridge + Stage-2 HistGB L1 residuals without days in Stage 2 so trees cannot clamp onto late-month spikes); verify sample weighting empirically on CV.",
     )
     add_bullet(
         doc,
         "December 6-feature bridge: ",
-        "Look up exact Lexington (36.99152, -84.99876) and Fort Wayne (41.31561, -85.36206) coordinates from train_test.csv, and compare Path A (calendar-forecasted market_index) vs. Path B (smoothed validation.csv daily median) transparently.",
+        "Look up exact Lexington (36.99152, -84.99876) and Fort Wayne (41.31561, -85.36206) coordinates from train_test.csv, and compare Path A (calendar-forecasted market_index) vs. Path B (validation.csv daily median) side-by-side.",
     )
 
     OUT_DOCX.parent.mkdir(parents=True, exist_ok=True)

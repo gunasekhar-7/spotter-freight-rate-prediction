@@ -83,12 +83,12 @@ Controlling for `Dry Van` equipment and medium hauls (`800–1,200` mi, clean `r
 * **Load Weight:** Positive pricing relationship (`corr(weight, rpm) = +0.386` within the controlled slice).
 * **Equipment Type:** Clear cost tiers — `Dry Van` (`median $2.05/mi`) < `Flatbed` (`$2.22/mi`) < `Reefer` (`$2.31/mi`).
 * **Geography:** Coordinates correlate negatively (`-0.27 to -0.28`) in the controlled slice, reflecting regional headhaul/backhaul rate differentials across the US.
-* **Calendar & Weekly Rhythm:** Clean `rpm` climbs from `$2.07/mi` (Jan) to `$2.30/mi` (Jun), softens in Aug (`$2.16/mi`), and sits at `$2.20–$2.21/mi` (Sep–Oct). Within weeks, rates and `market_index` peak **Wednesday–Thursday** (`$2.10–$2.11/mi` Dry Van) and trough **Sunday–Monday** (`$2.06–$2.07/mi`).
+* **Calendar & Weekly Rhythm:** Clean `rpm` climbs from `$2.07/mi` (Jan) to `$2.30/mi` (Jun), softens in Aug (`$2.16/mi`), and sits at `$2.20–$2.21/mi` (Sep–Oct). Controlling for `market_index` and load attributes reveals a steady upward linear trend across 2025 (`corr(days, resid_rpm) = +0.517`). Within weeks, rates and `market_index` peak **Wednesday–Thursday** (`$2.10–$2.11/mi` Dry Van) and trough **Sunday–Monday** (`$2.06–$2.07/mi`).
 
 ---
 
 ## 5. Modeling Readiness & Next Steps
 
 1. **Out-of-Time + Spatial Validation:** Validate on **Jan–Aug → Sep–Oct** (matching the 2-month Nov–Dec horizon) plus expanding monthly folds (`Aug`, `Sep`, `Oct`) and an **8-city Group Holdout** to verify spatial cold-start generalization. *(Note: Oct 31 cutoff means local CV cannot directly observe Thanksgiving/Christmas surges.)*
-2. **Baseline First, Then Hybrid:** Ship an **Option A** Ridge/Natural-Spline baseline on `rpm` (weighted by `sample_weight = distance` under L1 so loss matches USD MAE) and pass `score.py` end-to-end first. Then test **Option C** (Stage-1 smooth temporal/structural + Stage-2 residual GBDT) and keep it only if out-of-time MAE improves while `candidate_december.png` remains smooth.
-3. **Bridge December's 6-Feature Schema:** Look up exact `Lexington` (`36.99152, -84.99876`) and `Fort Wayne` (`41.31561, -85.36206`) coordinates from `train_test.csv`, and compare Path A (calendar-forecasted `market_index`) vs. Path B (smoothed `validation.csv` daily median `market_index`) side-by-side.
+2. **Option A Baseline → Option C Hybrid:** Start with **Option A** (`Ridge` on `rpm` with linear `days` trend and `dow_sin/cos`, avoiding annual `doy` harmonics that bend downward after June's peak), then upgrade to **Option C** (`Ridge Stage 1 + HistGB L1 Residual`, excluding `days` from Stage 2 so trees cannot clamp to late-month spikes). Validate `sample_weight=distance` vs. unweighted empirically on holdout MAE.
+3. **Bridge December's 6-Feature Schema:** Look up exact `Lexington` (`36.99152, -84.99876`) and `Fort Wayne` (`41.31561, -85.36206`) coordinates from `train_test.csv`, and compare Path A (calendar-forecasted `market_index`) vs. Path B (`validation.csv` daily median) side-by-side.

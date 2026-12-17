@@ -15,6 +15,7 @@ Predicts US truckload `posted_rate` (USD) for 12,000 out-of-time validation load
 │   └── project_overview.md
 ├── reports/
 │   ├── figures/
+│   ├── eda_report.md
 │   ├── eda_summary_report.docx
 │   └── validation_and_modeling_report.docx
 ├── src/
@@ -51,20 +52,21 @@ python tests/test_pipeline.py
 ## Approach Summary
 
 * **Data Cleaning (`src/features.py`):**
-  * Dropped `quote_signal` after proving monthly correlation sign-flips (`+0.49` to `-0.47` -> noise in Aug/Nov/Dec); dropping it cut August holdout Clean MAE from `$112.76` to `$37.98`.
-  * Fixed ETL sign-flipped `weight` (`abs(weight)` + `weight_was_negative` + `weight_missing` + train median imputation).
+  * Dropped `quote_signal` after proving regime shift / non-stationarity (`+0.49` to `-0.47` -> noise in Aug/Nov/Dec); August 3-arm ablation confirmed dropping it (`$37.98` Clean MAE) beats raw (`$112.76`) and regime-aligned (`$242.71`).
+  * Fixed ETL sign-flipped `weight` (`abs(weight)` + `weight_was_negative` + `weight_missing` + train median `31,496` lb).
   * Imputed missing `market_index` using same-date medians (`within-day std ≈ 0.025`).
-  * Replaced raw city/lane IDs with continuous geospatial features (`haversine_miles`, capped `circuity`, bearing `sin/cos`, coordinates) to handle 8 unseen cities and 736 unseen lanes in `validation.csv`.
+  * Replaced raw city/lane IDs with continuous geospatial features (`haversine_miles`, capped `circuity`, bearing `sin/cos`, coordinates, midpoints, rotated `lat ± lon`) to handle 8 unseen cities and 736 unseen lanes in `validation.csv`.
 * **Validation Strategy (`src/train.py`):**
   * **Primary 2-Month Holdout:** Train Jan–Aug -> validate Sep–Oct (`9,523` rows), matching the 2-month Nov–Dec forecast horizon.
-  * **Expanding Monthly Folds:** `Aug`, `Sep`, `Oct` separately—which caught that letting Stage-2 trees split on linear `days` caused October Clean MAE to spike (`$77.45` -> `$33.22` after removing `days` from Stage 2).
-  * **8-City Spatial Holdout:** Verified cold-start generalization on unseen cities (`$40.79` Clean MAE).
-* **Winning Model (Option C Hybrid):**
-  * **Stage 1:** `Ridge(alpha=50.0)` predicting `rpm = posted_rate / distance` weighted by `distance` (aligning L1/MAE scale with USD error) on clean `[1.2, 3.6]` training rows—capturing the linear 2025 trend (`days`), `market_index`, `1/distance`, and `dow_sin/cos`.
-  * **Stage 2:** `HistGradientBoostingRegressor(loss="absolute_error")` on residuals (without `days`) capturing non-linear geo, weight, and equipment interactions.
+  * **Expanding Monthly Folds:** `Aug` (`$36.22`), `Sep` (`$61.57`), `Oct` (`$33.24` Clean MAE)—which caught that letting Stage-2 trees split on linear `days` caused October Clean MAE to spike to `$77.45`.
+  * **8-City Spatial Holdout:** Verified cold-start generalization on unseen cities (`$40.71` Clean MAE).
+* **Winning Model (Option C Hybrid, Unweighted):**
+  * **Stage 1:** `Ridge(alpha=50.0)` predicting `rpm = posted_rate / distance` on clean `[1.2, 3.6]` training rows—capturing the linear 2025 trend (`days`), `market_index`, `1/distance`, and `dow_sin/cos`.
+  * **Stage 2:** `HistGradientBoostingRegressor(loss="absolute_error")` on residuals (without `days`) capturing non-linear geo, weight, and equipment interactions. Unweighted `rpm` beat distance-weighted (`$49.86` vs. `$52.69` Clean MAE) and `rpm / market_index` (`$65.60`).
 
 | Model (Jan–Aug -> Sep–Oct Holdout) | Raw MAE | Clean MAE | Median AE | Clean `rpm` $R^2$ |
 |---|---:|---:|---:|---:|
 | Option A — `Ridge` baseline | `$114.93` | `$59.11` | `$40.09` | `0.9200` |
 | Option B — Standalone `HistGB` L1 | `$116.90` | `$61.17` | `$41.09` | `0.9202` |
-| **Option C — `Ridge` Stage 1 + `HistGB` L1 Resid** | **`$108.55`** | **`$52.69`** | **`$35.10`** | **`0.9381`** |
+| Option C — `Ridge` + `HistGB` L1 (distance-weighted) | `$108.55` | `$52.69` | `$35.10` | `0.9381` |
+| **Option C — `Ridge` + `HistGB` L1 (unweighted) [Selected]** | **`$105.76`** | **`$49.86`** | **`$32.84`** | **`0.9443`** |
